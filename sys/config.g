@@ -4,6 +4,7 @@
 M111 S0                         ; Debug off
 M550 P"StrongHold"              ; Machine name
 M575 P1 B9600 S7                ; RS485 Device mode for M260.4 Modbus - 9600 baud (VFD PD164=1, PD165=3 RTU 8N1)
+                                ; NOTE: RRF 3.7+ renumbers aux ports - first aux port becomes P2 here AND in every M260.4 in spindle-daemon.g
 
 ; Drive Mapping
 M584 X0 Y1:2 Z3                 ; X=driver0, Y=drivers1&2, Z=driver3
@@ -59,7 +60,7 @@ M574 Z2 S1 P"^D.12"             ; Z-MAX
 M950 R0 C"B.1+C.5+B.0" L0:24000 ; PWM (unused), enable spindleen, dir spindledir
 M563 P0 R0 S"Spindle"           ; Tool 0
 M453                            ; CNC mode (no parameters in RRF 3.3+)
-T0                              ; Select tool 0 so M3/M5 work without a manual T0
+T0 P0                           ; Select tool 0 so M3/M5 work without a manual T0; P0 = skip tool-change macros at boot
 
 ; LED
 M950 P0 C"D.6" Q500             ; LED control on D.6 (must precede M42)
