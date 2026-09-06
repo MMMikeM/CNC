@@ -1,0 +1,81 @@
+{
+  "repo": "dresco/STM32H7xx",
+  "sha": "bfe5d4f6ec271cc9929336244c3b1c8e55d1d040",
+  "submodules": [
+    {
+      "path": "grbl",
+      "repo": "grblHAL/core",
+      "sha": "26d44fe733292b0c1f453237f3c9c2bdbac2ac67"
+    },
+    {
+      "path": "eeprom",
+      "repo": "grblHAL/Plugin_EEPROM",
+      "sha": "99fabd2297b4b78850478f28e0ca19d8536ed651"
+    },
+    {
+      "path": "networking",
+      "repo": "grblHAL/Plugin_networking",
+      "sha": "4a861cea57f67da399d85876b39d0b8b84d4086c"
+    },
+    {
+      "path": "sdcard",
+      "repo": "grblHAL/Plugin_SD_card",
+      "sha": "60997d15ed81ecb129e1b6d79e169c5cb1169c09"
+    },
+    {
+      "path": "bluetooth",
+      "repo": "grblHAL/Plugins_Bluetooth",
+      "sha": "a68b47471ea5d67bcd36eef43209a08bda4f4993"
+    },
+    {
+      "path": "laser",
+      "repo": "grblHAL/Plugins_laser",
+      "sha": "3110715da1eb34b5448c5be3de00b4d65b7e22f5"
+    },
+    {
+      "path": "spindle",
+      "repo": "grblHAL/Plugins_spindle",
+      "sha": "9311b34894ed7ad6ca8ccbdaa6d2d2e961d10505"
+    },
+    {
+      "path": "openpnp",
+      "repo": "grblHAL/Plugin_OpenPNP",
+      "sha": "76dbbc1420dd9773b1008a21f9d97b266f564bc9"
+    },
+    {
+      "path": "fans",
+      "repo": "grblHAL/Plugin_fans",
+      "sha": "c5c3613c8d311b43427ec32d551a1e62a5a68531"
+    },
+    {
+      "path": "webui",
+      "repo": "grblHAL/Plugin_WebUI",
+      "sha": "7474c46de587cfde140d7a8507dda3fdc2ded479"
+    },
+    {
+      "path": "trinamic",
+      "repo": "terjeio/Trinamic-library",
+      "sha": "9b304175318d93818c8967faadc89dd101b17e92"
+    },
+    {
+      "path": "motors",
+      "repo": "grblHAL/Plugins_motor",
+      "sha": "7567c340cf97c7d2e1c212d1b1f94b023fd51cbe"
+    },
+    {
+      "path": "plasma",
+      "repo": "grblHAL/Plugin_plasma",
+      "sha": "a5e94494542f881f57a2833c75426461d7480a8d"
+    },
+    {
+      "path": "plugins",
+      "repo": "grblHAL/Plugins_misc",
+      "sha": "3af21190621b2af892526b29cb084d2d9966f162"
+    },
+    {
+      "path": "keypad",
+      "repo": "grblHAL/Plugin_keypad",
+      "sha": "826e749b59b65d23dc60bb07506244a2067f52cd"
+    }
+  ]
+}
