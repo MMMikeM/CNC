@@ -9,7 +9,7 @@ config currently says.
 
 **If you are an agent:** the figures here are derived from the Rat Rig BOM and the
 source documents in this repo — `BIGTREETECH_Scylla_V1.0_User_Manual_md/`,
-`TMC2160A_datasheet_rev1.10.md`, `TeamGloomy_Scylla_V1_H723_Pins.md`,
+`TMC2160A_datasheet_rev1.10.md`, `rrf/TeamGloomy_Scylla_V1_H723_Pins.md`,
 `HY_Series_Inverter_User_Manual_md/`. This file holds only what those documents do
 not: machine-specific analysis and conclusions. Raw specs live in the sources; do not
 duplicate them here. Section 6 lists what is *not* known. Do not fill those gaps by
@@ -24,7 +24,7 @@ assumption.
 | Machine         | Rat Rig StrongHold ONE CNC, 750 x 1250 (SKU HW3252MK)              |
 | Frame           | 40-series aluminium extrusion (4040 + 40120), 10/12mm steel plates |
 | Controller      | BIGTREETECH Scylla V1.0                                            |
-| Firmware family | RepRapFirmware, gloomyandy STM32 port                              |
+| Firmware family | grblHAL, dresco STM32H7xx driver (config in `grblhal/`)             |
 | Units           | Metric throughout                                                  |
 
 ---
@@ -179,10 +179,13 @@ and the RS485 MCU/SBC selector switch are documented in the BTT manual, §3.7 an
 Huanyang VFD is in `Huanyang_RS485_Protocol_Notes.md` and the manual appendix in
 `HY_Series_Inverter_User_Manual_md/`.
 
-**Failsafe consideration:** if the spindle is commanded purely over RS485, no hardware
-signal stops it when the controller halts, hangs or loses power — the VFD continues at
-its last commanded frequency. A physically wired enable line provides a stop path that
-does not depend on the controller being alive.
+**Failsafe consideration:** the spindle is commanded purely over RS485 (VFD PD001=2,
+PD002=2; decided 2026-09-06 with the grblHAL migration). grblHAL stops the spindle
+itself on any alarm, reset or E-stop, and its VFD plugin raises alarm 19 when the VFD
+stops answering, so a controller fault is covered. Controller *power loss* is not: the
+VFD then continues at its last commanded frequency until its own stop is pressed. The
+SP-EN and SP-DIR outputs are wired to nothing. A hardware enable path (SP-EN to FOR with
+PD001=1) was the RRF-era plan and remains possible if that residual gap matters.
 
 ---
 
@@ -321,24 +324,30 @@ low-speed torque, at no thermal cost.
 The broken-line model above is a simplification; real torque curves round through the
 knee rather than turning sharply. Directionally it holds.
 
-### Firmware pin names
+### Firmware pin map
 
-The full pin tables (driver pins, named aliases, PWM timer assignments, SPI channels)
-are in `TeamGloomy_Scylla_V1_H723_Pins.md`. What that table doesn't say:
+The live pin map is `grblhal/firmware/my_machine_map.h`: the upstream grblHAL Scylla map
+(`boards/btt_scylla_map.h` in dresco/STM32H7xx) with the limit inputs moved to the
+connectors this machine is wired to. MCU pin numbers per connector are in the BTT manual
+§2.1 and, with RRF alias names, in `rrf/TeamGloomy_Scylla_V1_H723_Pins.md`. What the map
+implies:
 
-- The alias names (`xmin`, `ymax`, …) are conventional, not binding — BTT's manual
-  states explicitly that any input may serve any purpose provided firmware and wiring
-  agree. This machine has three axes and four endstops (the fourth being the added
-  dual-Y sensor), so one A-axis input covers that role and four inputs remain spare.
-- The DIAG pins (`xdiag` etc.) carry the TMC2160 stall-detection output, needed for
-  sensorless homing or stall-based load monitoring.
-- `aux0` (PA_4) has **no PWM timer** — digital on/off only, unlike aux1 and aux2.
-- Pins sharing a hardware timer must share a PWM frequency. `spindlepwm` and
-  `spindledir` share a timer with `xmax`; the four PD_12-15 limit inputs share Timer 4
-  with `extin0`. Harmless while those pins are digital inputs, but it constrains any
-  attempt to drive two of them as PWM outputs at different frequencies.
-- The timer assignments **change between RRF 3.6 and 3.7**, so the pins table is
-  firmware-version-sensitive.
+- grblHAL has **one limit input per axis**; the sensor may sit at either end of travel
+  and `$23` says which way to home. This machine: X on X-MIN (PD11), Y1 on Y-MAX (PD14),
+  Y2 on A-MAX (PD13, the ganged motor M3), Z on Z-MAX (PD12). Each STM32 pin *number* is
+  one EXTI interrupt line shared across ports, so limit pins need distinct numbers:
+  11, 12, 13 and 14 are.
+- The freed X-MAX, Y-MIN, Z-MIN and A-MIN inputs are mapped as auxiliary inputs (reset,
+  feed hold, cycle start, safety door) but compiled out (`CONTROL_ENABLE=0`): nothing is
+  wired to them and a floating opto input could assert them.
+- `SP-EN` (PC5), `SPD` (PB1) and `SP-DIR` (PB0) are auxiliary outputs, unused. The VFD is
+  driven over RS485 (USART1, PA9/PA10, auto-direction transceiver).
+- The ESP32 module hangs off USART2 (PA2/PA3) with EN on PE10 and IO0 on PE9; grblHAL can
+  reset it and bridge USB to it for flashing (`$PTRGH`, see `grblhal/esp-at/`).
+- The DIAG pins (PC1, PC3, PE3, PE0) carry the TMC2160 StallGuard output. The map does
+  not use them; sensorless homing is off (`$339=0`).
+- `aux0` (PA4) has **no PWM timer** — digital on/off only, unlike aux1 and aux2. PD12-PD15
+  share Timer 4 with PB7 (`extin0`); harmless while they are digital inputs.
 
 ---
 
@@ -355,22 +364,21 @@ not be assumed:
 - **Jumper positions**: limit-input VCC rail voltage, Speed-OUT AO/DO selection,
   RS485 MCU/SBC selector, V-DIR and V-EN rail selection, Vprobe and Vtool. All are
   physical and none are visible from software.
-- **Pin naming and mapping.** Documented in `TeamGloomy_Scylla_V1_H723_Pins.md` and
-  verified 2026-09-01: the authoritative source is
-  [`boards/btt/scylla1_0_h723/rrfpins.txt`](https://github.com/gloomyandy/RRFBuild/blob/v3.6-dev/boards/btt/scylla1_0_h723/rrfpins.txt)
-  in the gloomyandy/RRFBuild repo, which is
-  compiled into the firmware binary — the strings embedded in the 3.6.3 Scylla build
-  are byte-identical to it, and both match the TeamGloomy table. (An earlier note here
-  claimed the file lives on the SD card; it does not, and the card also runs without a
-  `board.txt` in `/sys`.) Re-check on firmware upgrades, since PWM timer assignments
-  differ between RRF 3.6 and 3.7.
+- **Pin naming and mapping.** The grblHAL map is compiled in
+  (`grblhal/firmware/my_machine_map.h`). `$pins` on the controller lists what the running
+  firmware actually claimed and is the check to run after every rebuild. MCU pin numbers
+  per connector were verified 2026-09-01 against the RRF build and its pin table
+  (`rrf/TeamGloomy_Scylla_V1_H723_Pins.md`).
+- **Input and direction polarity.** `$5` (limit invert), `$3` (direction) and `$8` (ganged
+  motor direction) in `grblhal/settings.txt` are carried over from the RRF config, not
+  measured. Confirm with `?` (the `Pn:` field) and by jogging before the first homing.
 - **Whether the Scylla's optoisolated limit inputs have hardware pullups fitted.** BTT
   publish no schematic for the input stage, so pullup and inversion requirements must
   be established by test.
 - **Screw mounting method at each end** (fixed / simple / tensioned), which changes the
   critical-speed figures in section 3 by up to a factor of two.
-- **Firmware version in use**, since several relevant G-code behaviours have changed
-  across RRF 3.x releases.
+- **Firmware build in use.** `$I` reports it; `grblhal/firmware/upstream.lock` records the
+  source commits the last build was made from.
 
 ### Physical verification
 

@@ -88,3 +88,19 @@ There is no documented fault-code status item. Fault records are read as PD para
 - LinuxCNC uses generous 500 ms timeouts per transaction; the VFD is slow. Polling
   faster than ~5–10 Hz is unreliable; the LinuxCNC driver reads one status item per
   cycle rather than all of them each cycle.
+
+## grblHAL Huanyang v1 plugin (in use since 2026-09-06)
+
+`spindle/vfd/huanyang.c` in grblHAL's Plugins_spindle speaks exactly this protocol:
+
+- Run/stop: function 0x03 with CNTR 0x01 (forward), 0x11 (reverse), 0x08 (stop). Needs
+  PD001=2.
+- Frequency: function 0x05, value Hz × 100, computed as `rpm × 5000 / PD144`, so
+  **PD144 (RPM at 50 Hz) must be right** — 3000 for a 2-pole 400 Hz spindle. The plugin
+  reads PD144, PD011 (min Hz) and PD005 (max Hz) at start and locks `$30`/`$31` to them.
+- Status: function 0x04, CFG 1 (OutF) for the at-speed check, CFG 2 (OutA) and PD142
+  (rated current) for the load figure reported as `|Sl:` in status reports. Polled at
+  most every 150 ms with a 6 ms bus silence.
+- Errors: exception replies on the status polls are tolerated ten times, then alarm 19.
+- Settings: `$460` slave address (the plugin README's `$360` is stale), `$374` baud
+  (2 = 9600), `$375` RX timeout, `$681` frame format.
