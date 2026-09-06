@@ -1,0 +1,94 @@
+; settings.txt - grblHAL $-settings for the RatRig StrongHold 750x1250 on the BTT Scylla
+;
+; Apply with:  cd tools && go run ./cmd/grblhal-send ../grblhal/settings.txt
+; (the tool strips these ';' comments and blank lines, sends one setting per line and
+; checks every reply). Verify with $$ afterwards. Values marked VERIFY are polarity or
+; direction guesses carried over from the RRF config and must be confirmed at the machine.
+;
+; Derived from rrf/sys/config.g. Setting numbers checked against grblHAL core, 2026-09-06.
+
+; ---- steppers (TR8x8 lead screws, 16 microsteps -> 400 steps/mm; MACHINE.md s.3) ----
+$100=400        ; X steps/mm            (M92 X400)
+$101=400        ; Y steps/mm            (M92 Y400)
+$102=400        ; Z steps/mm            (M92 Z400)
+$110=3000       ; X max rate mm/min     (M203 X3000)
+$111=1800       ; Y max rate mm/min     (M203 Y1800, below the ~1960 whip limit)
+$112=1500       ; Z max rate mm/min     (M203 Z1500)
+$120=500        ; X acceleration mm/s^2 (M201 X500)
+$121=500        ; Y acceleration mm/s^2 (M201 Y500)
+$122=200        ; Z acceleration mm/s^2 (M201 Z200)
+$130=700        ; X max travel mm       (M208 X700)
+$131=1200       ; Y max travel mm       (M208 Y1200)
+$132=125        ; Z max travel mm       (M208 Z125)
+$140=1500       ; X motor current mA RMS (M906 X1500, conservative until the motors are known)
+$141=1500       ; Y motor current mA RMS (both Y motors)
+$142=1500       ; Z motor current mA RMS
+$150=16         ; X microsteps          (M350 X16)
+$151=16         ; Y microsteps
+$152=16         ; Z microsteps
+$210=30         ; X hold current, % of run current (RRF idle factor default 30 %)
+$211=30         ; Y hold current %
+$212=30         ; Z hold current %
+$1=30000        ; step idle delay ms    (M84 S30). Do not use 255: that means always energised
+$2=0            ; step signal invert
+$3=1            ; direction invert mask: X only, mirrors M569 P0 S0 vs S1 on Y/Z.  VERIFY by jogging
+$8=0            ; ganged (Y2) motor direction invert: both Y motors were S1.       VERIFY by jogging
+$4=0            ; enable signal invert
+$37=7           ; de-energise X, Y, Z when idle
+
+; ---- limits and homing (SN04-N2 NPN NC inductive sensors on X-MIN, Y-MAX, A-MAX, Z-MAX) ----
+$5=7            ; limit invert mask: NC sensors read active-high, as RRF "^D.11" did.  VERIFY with ? (Pn:)
+$18=0           ; keep limit pull-ups
+$20=1           ; soft limits
+$21=1           ; hard limits (bit 1 strict mode off)
+$40=1           ; soft-limit jogging
+$22=3           ; homing enabled + single-axis $HX $HY $HZ (add 512 later for per-axis $18x/$19x rates)
+$23=1           ; homing direction: X to negative (X-MIN), Y and Z to positive (Y-MAX, Z-MAX)
+$24=100         ; homing locate feed mm/min   (home*.g slow approach F100)
+$25=1500        ; homing seek rate mm/min     (single value: Z max rate and Y whip limit bound it)
+$26=25          ; debounce ms (inductive sensors do not bounce)
+$27=2           ; pull-off mm                 (home*.g back-off 2 mm)
+$43=1           ; locate cycles
+$44=4           ; homing cycle 1: Z          (homeall.g: Z first)
+$45=1           ; homing cycle 2: X
+$46=2           ; homing cycle 3: Y (both motors on their own sensors, auto-square)
+$171=0          ; Y auto-square offset mm: set after measuring gantry squareness
+$347=5          ; dual-axis homing fail: % of axis length (default)
+$348=2.5        ; dual-axis homing fail: min distance mm (default)
+$349=25         ; dual-axis homing fail: max distance mm (default)
+
+; ---- spindle: Huanyang HY02D223B over RS485, run/stop and frequency by Modbus ----
+$30=24000       ; max RPM (the VFD plugin then locks the range from PD005/PD011)
+$31=0           ; min RPM
+$32=0           ; normal mode (not laser, not lathe)
+$16=0           ; spindle signal invert (unused with a VFD spindle)
+$340=10         ; at-speed tolerance %  (daemon accepted 90 % of target)
+$394=15         ; spindle on delay s = at-speed timeout for a VFD spindle (was spindleRampSeconds; must exceed VFD PD014)
+$392=15         ; spin-up delay when resuming from the door/park state
+$539=0          ; spindle off delay s
+$460=1          ; VFD Modbus address    (PD163=1)
+$374=2          ; Modbus baud: 0=2400 1=4800 2=9600 3=19200 4=38400 5=115200  (PD164=1 -> 9600)
+$375=100        ; Modbus RX timeout ms; the HY replies slowly. $MODBUSSTATS shows timeouts
+$681=0          ; Modbus format 8N1     (PD165=3)
+
+; ---- StrongHold spindle monitor (grblhal/firmware/my_plugin.c) ----
+$450=50         ; load warning, % of rated motor current (VFD PD142)
+$451=0          ; load pause %, 0 = warn only
+$452=3          ; consecutive 500 ms polls above a threshold before acting
+$453=50         ; stall: VFD output below this % of programmed RPM after reaching speed pauses the job
+
+; ---- parking on safety door (used by the spindle monitor to pause): lift Z, spindle off ----
+$41=1           ; parking enabled
+$42=2           ; parking axis Z
+$56=5           ; pull-out distance mm
+$57=100         ; pull-out rate mm/min
+$58=-5          ; parking target, machine Z (0 = top after homing to Z-MAX)
+$59=500         ; parking fast rate mm/min
+
+; ---- WiFi (ESP-AT plugin): set by hand, credentials are not committed. See grblhal/esp-at/README.md ----
+; $73=1         ; WiFi mode: 0 off, 1 station, 2 access point
+; $74=<ssid>    ; station SSID
+; $75=<pass>    ; station password
+; $320=stronghold ; hostname
+; $321=1        ; IP mode 1 = DHCP
+; $325=23       ; telnet port
