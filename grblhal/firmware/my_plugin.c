@@ -1,44 +1,19 @@
 /*
-  my_plugin.c - StrongHold spindle monitor
+  my_plugin.c - StrongHold spindle monitor (grblHAL plugin)
 
-  grblHAL plugin for the RatRig StrongHold (BTT Scylla, Huanyang HY02D223B VFD).
-  Reproduces the two jobs the RepRapFirmware spindle-daemon.g did that grblHAL's
-  Huanyang v1 VFD plugin does not:
-
-    1. Stall / VFD trip detection while running. grblHAL checks "at speed" only
-       when the spindle is started (M3 blocks until the VFD reports the programmed
-       frequency, or raises alarm 14 after $394 seconds). A VFD that trips mid-cut
-       (overcurrent, overvoltage, ...) drops its output to 0 Hz while the axes keep
-       feeding. This plugin watches the RPM the VFD reports and, once the spindle
-       has reached speed, treats a drop below $453 percent of the programmed RPM as
-       a fault: it prints a message and asserts the safety-door realtime command,
-       which feed-holds, stops the spindle and parks Z ($41-$59). Cycle start
-       resumes the job after the $392 spin-up delay and at-speed check.
-
-    2. Load monitoring. The VFD plugin reads output current and the rated motor
-       current (PD142) and exposes load as a percentage (also reported as |Sl:nn.n
-       in status reports). Load at or above $450 percent for $452 consecutive polls
-       raises a latched warning message; a second threshold $451 (0 = off) pauses
-       the job the same way as a stall.
-
-  Loss of VFD communication is not handled here: the VFD layer raises alarm 19.
-
-  Settings (grblHAL user-defined range):
-    $450  load warning threshold, percent of rated current       default 50
-    $451  load pause threshold, percent, 0 = never pause          default 0
-    $452  consecutive 500 ms polls above a threshold before acting default 3
-    $453  stall threshold, percent of programmed RPM              default 50
-
-  Core hooks used (grblHAL core as of 2026-09): my_plugin_init(),
-  grbl.on_report_options, task_run_on_startup(), task_add_delayed(), spindle_get(),
-  spindle->get_state(), spindle->get_data(), vfd_get_active()->get_load(),
-  grbl.enqueue_realtime_command().
+  Stall: once the VFD has reached speed, output below $453 % of the programmed RPM
+  asserts the safety door (hold, spindle off, park). Load: idle current is sampled
+  when M3 reaches speed; cutting load = sqrt(load^2 - idle^2), percent of the VFD's
+  rated current; $450 warns and $451 pauses after $452 polls. Status reports gain
+  |SM:idle,cut. RS485 loss is the VFD layer's job (alarm 19).
+  Details: grblhal/firmware/README.md
 */
 
 #include "driver.h"
 
 #if VFD_ENABLE
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -50,9 +25,10 @@
 #include "grbl/nvs_buffer.h"
 #include "spindle/vfd/spindle.h"
 
-#define MONITOR_VERSION     "0.1"
-#define MONITOR_POLL_MS     500
-#define AT_SPEED_FRACTION   0.9f    // output must reach this fraction of the target once before stall detection arms
+#define MONITOR_VERSION     "0.2"
+#define MONITOR_POLL_MS     200     // VFD layer caches VFD reads for 150 ms
+#define AT_SPEED_FRACTION   0.9f    // stall detection arms once output reaches this
+#define BASELINE_SAMPLES    5
 
 typedef struct {
     float load_warn_pct;    // $450
@@ -64,22 +40,33 @@ typedef struct {
 static monitor_settings_t monitor;
 static nvs_address_t nvs_address;
 static on_report_options_ptr on_report_options;
+static on_spindle_at_speed_ptr on_spindle_at_speed;
+static on_realtime_report_ptr on_realtime_report;
 
 static struct {
-    float programmed;       // rpm_programmed seen on the previous poll
-    bool armed;             // output reached AT_SPEED_FRACTION of programmed since the last speed change
-    bool stalled;           // latched until the spindle is commanded off
-    bool overload;          // latched load warning
+    float programmed;
+    bool armed;
+    bool stalled;           // latched until spindle off
+    bool overload;          // latched until load drops
     uint8_t warn_polls;
     uint8_t pause_polls;
 } st;
+
+static struct {
+    float idle;             // 0 = not learned yet; survives spindle stops
+    float idle_rpm;
+    float cut;
+    bool collecting;
+    uint8_t samples;
+    float sum;
+    bool changed;           // |SM: pending
+} bl;
 
 static void reset_state (void)
 {
     memset(&st, 0, sizeof(st));
 }
 
-// Feed hold, spindle off and Z park through the safety door mechanism; cycle start resumes.
 static void pause_job (const char *msg)
 {
     report_message(msg, Message_Warning);
@@ -98,6 +85,59 @@ static void pause_job (const char *msg)
     }
 }
 
+static void set_cut (float cut)
+{
+    if(cut != bl.cut) {
+        bl.cut = cut;
+        bl.changed = true;
+    }
+}
+
+// Idle (magnetising) and torque current add in quadrature.
+static float cutting_load (float load)
+{
+    if(bl.idle <= 0.0f)
+        return load;                // no baseline: over-estimate
+
+    return load <= bl.idle ? 0.0f : sqrtf(load * load - bl.idle * bl.idle);
+}
+
+static void baseline_done (void)
+{
+    bl.collecting = false;
+
+    if(bl.samples) {
+        char msg[64];
+        bl.idle = bl.sum / (float)bl.samples;
+        bl.changed = true;
+        snprintf(msg, sizeof(msg), "Spindle idle load %s%% at %lu RPM", ftoa(bl.idle, 1), (unsigned long)bl.idle_rpm);
+        report_message(msg, Message_Info);
+    }
+}
+
+// Spindle changes are synchronised with motion, so the axes are still here.
+static void onSpindleAtSpeed (spindle_ptrs_t *spindle, spindle_state_t state)
+{
+    if(on_spindle_at_speed)
+        on_spindle_at_speed(spindle, state);
+
+    if(state.on && spindle->type == SpindleType_VFD) {
+
+        const vfd_ptrs_t *vfd = vfd_get_active();
+        float load = vfd && vfd->get_load ? vfd->get_load() : 0.0f;
+
+        bl.collecting = true;
+        bl.samples = 0;
+        bl.sum = 0.0f;
+        bl.idle_rpm = spindle->get_data ? spindle->get_data(SpindleData_RPM)->rpm_programmed : 0.0f;
+
+        if(load > 0.0f) {
+            bl.sum = load;
+            bl.samples = 1;
+        }
+    }
+}
+
 static void monitor_poll (void *data)
 {
     task_add_delayed(monitor_poll, NULL, MONITOR_POLL_MS);
@@ -107,17 +147,18 @@ static void monitor_poll (void *data)
     if(spindle == NULL || spindle->type != SpindleType_VFD || spindle->get_data == NULL)
         return;
 
-    spindle->get_state(spindle);    // asks the VFD for output frequency and current (rate limited by the VFD layer)
+    spindle->get_state(spindle);    // triggers the VFD poll
 
     spindle_data_t *sd = spindle->get_data(SpindleData_RPM);
 
     if(!(sd->state_programmed.on && sd->rpm_programmed > 0.0f)) {
         if(st.armed || st.stalled || st.overload || st.warn_polls || st.pause_polls)
             reset_state();
+        if(bl.collecting)
+            baseline_done();
+        set_cut(0.0f);
         return;
     }
-
-    // --- stall / VFD trip ---
 
     if(sd->rpm_programmed != st.programmed) {
         st.programmed = sd->rpm_programmed;
@@ -134,58 +175,82 @@ static void monitor_poll (void *data)
         pause_job(msg);
     }
 
-    // --- load ---
-
     const vfd_ptrs_t *vfd = vfd_get_active();
 
     if(vfd == NULL || vfd->get_load == NULL)
         return;
 
-    float load = vfd->get_load();   // percent of PD142 rated current; 0.0 until PD142 has been read
+    float load = vfd->get_load();   // 0 until PD142 has been read
+
+    if(bl.collecting) {
+        if(state_get() != STATE_IDLE)
+            baseline_done();
+        else if(load > 0.0f) {
+            bl.sum += load;
+            if(++bl.samples >= BASELINE_SAMPLES)
+                baseline_done();
+        }
+    }
+
+    float cut = cutting_load(load);
     uint8_t hold = monitor.hold_polls ? monitor.hold_polls : 1;
+
+    set_cut(cut);
 
     if(monitor.load_warn_pct > 0.0f) {
 
-        if(load >= monitor.load_warn_pct) {
+        if(cut >= monitor.load_warn_pct) {
             if(st.warn_polls < 255)
                 st.warn_polls++;
         } else {
             st.warn_polls = 0;
             if(st.overload) {
-                char msg[48];
+                char msg[64];
                 st.overload = false;
-                snprintf(msg, sizeof(msg), "Spindle load back to %lu%%", (unsigned long)load);
+                snprintf(msg, sizeof(msg), "Spindle load back to %lu%% above idle", (unsigned long)cut);
                 report_message(msg, Message_Info);
             }
         }
 
         if(!st.overload && st.warn_polls >= hold) {
-            char msg[100];
+            char msg[120];
             st.overload = true;
-            snprintf(msg, sizeof(msg), "SPINDLE LOAD HIGH: %lu%% at %lu RPM - dull cutter or feed too aggressive?",
-                      (unsigned long)load, (unsigned long)st.programmed);
+            snprintf(msg, sizeof(msg), "SPINDLE LOAD HIGH: %lu%% above idle (%lu%% total) at %lu RPM - dull cutter or feed too aggressive?",
+                      (unsigned long)cut, (unsigned long)load, (unsigned long)st.programmed);
             report_message(msg, Message_Warning);
         }
     }
 
     if(monitor.load_pause_pct > 0.0f) {
 
-        if(load >= monitor.load_pause_pct) {
+        if(cut >= monitor.load_pause_pct) {
             if(st.pause_polls < 255)
                 st.pause_polls++;
         } else
             st.pause_polls = 0;
 
         if(st.pause_polls >= hold && state_get() == STATE_CYCLE) {
-            char msg[48];
+            char msg[64];
             st.pause_polls = 0;
-            snprintf(msg, sizeof(msg), "SPINDLE OVERLOAD: %lu%% - pausing job", (unsigned long)load);
+            snprintf(msg, sizeof(msg), "SPINDLE OVERLOAD: %lu%% above idle - pausing job", (unsigned long)cut);
             pause_job(msg);
         }
     }
 }
 
-// --- settings ---
+static void onRealtimeReport (stream_write_ptr stream_write, report_tracking_flags_t report)
+{
+    if(on_realtime_report)
+        on_realtime_report(stream_write, report);
+
+    if(bl.changed || report.all) {
+        bl.changed = false;
+        stream_write("|SM:");
+        stream_write(ftoa(bl.idle, 1));
+        stream_write(",");
+        stream_write(ftoa(bl.cut, 1));
+    }
+}
 
 static const setting_group_detail_t monitor_groups[] = {
     { Group_Root, Group_UserSettings, "Spindle monitor" }
@@ -199,9 +264,9 @@ static const setting_detail_t monitor_setting_details[] = {
 };
 
 static const setting_descr_t monitor_setting_descr[] = {
-    { Setting_UserDefined_0, "Latched warning when VFD load stays at or above this percentage of the rated motor current (VFD PD142) for the hold count. 0 disables." },
-    { Setting_UserDefined_1, "Pause the job (safety door: hold, spindle off, park) when load stays at or above this percentage for the hold count. 0 disables." },
-    { Setting_UserDefined_2, "Consecutive 500 ms polls above a load threshold before acting." },
+    { Setting_UserDefined_0, "Latched warning when the cutting load (motor current above idle, percent of the VFD's rated current PD142) stays at or above this for the hold count. 0 disables." },
+    { Setting_UserDefined_1, "Pause the job (safety door: hold, spindle off, park) when the cutting load stays at or above this percentage for the hold count. 0 disables." },
+    { Setting_UserDefined_2, "Consecutive 200 ms polls above a load threshold before acting." },
     { Setting_UserDefined_3, "Once the spindle has reached speed, VFD output below this percentage of the programmed RPM is treated as a stall or trip and pauses the job." }
 };
 
@@ -212,9 +277,9 @@ static void monitor_settings_save (void)
 
 static void monitor_settings_restore (void)
 {
-    monitor.load_warn_pct = 50.0f;
+    monitor.load_warn_pct = 25.0f;
     monitor.load_pause_pct = 0.0f;
-    monitor.hold_polls = 3;
+    monitor.hold_polls = 5;
     monitor.stall_pct = 50.0f;
 
     monitor_settings_save();
@@ -225,8 +290,6 @@ static void monitor_settings_load (void)
     if(hal.nvs.memcpy_from_nvs((uint8_t *)&monitor, nvs_address, sizeof(monitor_settings_t), true) != NVS_TransferResult_OK)
         monitor_settings_restore();
 }
-
-// --- init ---
 
 static void onReportOptions (bool newopt)
 {
@@ -261,6 +324,12 @@ void my_plugin_init (void)
 
         on_report_options = grbl.on_report_options;
         grbl.on_report_options = onReportOptions;
+
+        on_spindle_at_speed = grbl.on_spindle_at_speed;
+        grbl.on_spindle_at_speed = onSpindleAtSpeed;
+
+        on_realtime_report = grbl.on_realtime_report;
+        grbl.on_realtime_report = onRealtimeReport;
 
         task_run_on_startup(monitor_start, NULL);
     }

@@ -1,9 +1,11 @@
 ; settings.txt - grblHAL $-settings for the RatRig StrongHold 750x1250 on the BTT Scylla
 ;
-; Apply with:  cd tools && go run ./cmd/grblhal-send ../grblhal/settings.txt
-; (the tool strips these ';' comments and blank lines, sends one setting per line and
-; checks every reply). Verify with $$ afterwards. Values marked VERIFY are polarity or
-; direction guesses carried over from the RRF config and must be confirmed at the machine.
+; Apply with:  make settings      (sends one setting per line and checks every reply;
+; the ';' comments and blank lines are stripped by tools/cmd/grblhal-send)
+; Verify with: make dump          ($$ back from the board)
+;
+; Values marked VERIFY are polarity or direction guesses carried over from the RRF config
+; and must be confirmed at the machine (RUNBOOK s.2) before homing.
 ;
 ; Derived from rrf/sys/config.g. Setting numbers checked against grblHAL core, 2026-09-06.
 
@@ -52,7 +54,8 @@ $43=1           ; locate cycles
 $44=4           ; homing cycle 1: Z          (homeall.g: Z first)
 $45=1           ; homing cycle 2: X
 $46=2           ; homing cycle 3: Y (both motors on their own sensors, auto-square)
-$171=0          ; Y auto-square offset mm: set after measuring gantry squareness
+$171=0          ; Y auto-square offset mm, range -10..10: +d backs Y2 (A driver) off its
+                ; sensor, -d backs Y1. Set after measuring gantry squareness, RUNBOOK s.3
 $347=5          ; dual-axis homing fail: % of axis length (default)
 $348=2.5        ; dual-axis homing fail: min distance mm (default)
 $349=25         ; dual-axis homing fail: max distance mm (default)
@@ -63,7 +66,7 @@ $31=0           ; min RPM
 $32=0           ; normal mode (not laser, not lathe)
 $16=0           ; spindle signal invert (unused with a VFD spindle)
 $340=10         ; at-speed tolerance %  (daemon accepted 90 % of target)
-$394=15         ; spindle on delay s = at-speed timeout for a VFD spindle (was spindleRampSeconds; must exceed VFD PD014)
+$394=15         ; spindle on delay s = at-speed timeout for a VFD spindle (must exceed VFD PD014 accel time)
 $392=15         ; spin-up delay when resuming from the door/park state
 $539=0          ; spindle off delay s
 $460=1          ; VFD Modbus address    (PD163=1)
@@ -71,10 +74,11 @@ $374=2          ; Modbus baud: 0=2400 1=4800 2=9600 3=19200 4=38400 5=115200  (P
 $375=100        ; Modbus RX timeout ms; the HY replies slowly. $MODBUSSTATS shows timeouts
 $681=0          ; Modbus format 8N1     (PD165=3)
 
-; ---- StrongHold spindle monitor (grblhal/firmware/my_plugin.c) ----
-$450=50         ; load warning, % of rated motor current (VFD PD142)
+; ---- StrongHold spindle monitor (grblhal/firmware/my_plugin.c), load is % of rated
+; motor current (VFD PD142) above the idle draw measured at the start of each cut ----
+$450=25         ; load warning %; placeholder until a real cut is measured
 $451=0          ; load pause %, 0 = warn only
-$452=3          ; consecutive 500 ms polls above a threshold before acting
+$452=5          ; consecutive 200 ms polls above a threshold before acting
 $453=50         ; stall: VFD output below this % of programmed RPM after reaching speed pauses the job
 
 ; ---- parking on safety door (used by the spindle monitor to pause): lift Z, spindle off ----
