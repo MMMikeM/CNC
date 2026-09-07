@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
-# build.sh - build grblHAL for the StrongHold's BTT Scylla from a pinned upstream source tree.
-#
-#   1. tools/cmd/fetch-upstream unpacks dresco/STM32H7xx and its submodules at the commits
-#      recorded in upstream.lock into build/src/ (GitHub tarballs; no git involved)
-#   2. my_machine_map.h is copied to build/src/boards/, my_plugin.c to build/src/Src/
-#   3. stronghold.ini is appended to build/src/platformio.ini (once)
-#   4. PlatformIO builds env stronghold_bl128; firmware.bin lands in out/
-#
-# Needs Go (for the fetch tool) and PlatformIO on PATH (brew install platformio; upstream
-# offers no other build system), or set PIO=/path/to/pio. The first build downloads the
-# ST toolchain (about 1 GB) into ~/.platformio.
-#
-# Options are passed to fetch-upstream: -clean re-unpacks the source tree.
-#
-# To move to a newer upstream:
-#   (cd tools && go run ./cmd/fetch-upstream -dir ../grblhal/firmware -resolve dresco/STM32H7xx@<sha>)
-# then diff build/src/boards/btt_scylla_map.h against my_machine_map.h, rebuild, and
-# re-check $I, $pins and $$ on the board.
+# Build grblHAL for the StrongHold: unpack the pinned upstream (upstream.lock) into build/src,
+# overlay my_machine_map.h, my_plugin.c and stronghold.ini, run PlatformIO, copy to out/.
+# Needs go and pio (brew install platformio) or PIO=/path/to/pio. Args go to fetch-upstream (-clean).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

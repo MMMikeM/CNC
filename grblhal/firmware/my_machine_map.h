@@ -1,11 +1,6 @@
 /*
-  my_machine_map.h - BIGTREETECH Scylla board map for the RatRig StrongHold
-
-  Derived from boards/btt_scylla_map.h (dresco/STM32H7xx). Only the limit and
-  auxiliary input assignments differ: the three inductive endstops are wired to
-  the X-MIN, Y-MAX, A-MAX and Z-MAX connectors (X, Y1, Y2, Z), so those pins are
-  the limit inputs here and the freed MIN inputs become the auxiliary inputs.
-  See grblhal/README.md and MACHINE.md s.5.
+  my_machine_map.h - BTT Scylla map for the StrongHold: boards/btt_scylla_map.h with
+  limits on X-MIN, Y-MAX, A-MAX, Z-MAX and the freed MIN inputs as aux inputs.
 
   Part of grblHAL
 
@@ -83,14 +78,11 @@
 #define X_LIMIT_PORT                GPIOD
 #define X_LIMIT_PIN                 11      // X-MIN
 #define Y_LIMIT_PORT                GPIOD
-#define Y_LIMIT_PIN                 14      // Y-MAX  (StrongHold: Y1 sensor)
+#define Y_LIMIT_PIN                 14      // Y-MAX, Y1 sensor
 #define Z_LIMIT_PORT                GPIOD
-#define Z_LIMIT_PIN                 12      // Z-MAX  (StrongHold: Z sensor)
+#define Z_LIMIT_PIN                 12      // Z-MAX
 #define LIMIT_INMODE                GPIO_SINGLE
-
-// StrongHold limit inputs (EXTI lines in brackets, all distinct):
-//   X  PD11 [11] X-MIN     Y  PD14 [14] Y-MAX     Y2 PD13 [13] A-MAX     Z  PD12 [12] Z-MAX
-// PD12-PD15 share Timer 4 with PB7 (extin0); irrelevant while they are digital inputs.
+// Limit pin numbers must stay distinct: each STM32 pin number is one shared EXTI line.
 
 // Define ganged axis or A axis step pulse and step direction output pins.
 #if N_ABC_MOTORS > 0
@@ -100,7 +92,7 @@
 #define M3_DIRECTION_PORT           GPIOD   // A-OUT DIR
 #define M3_DIRECTION_PIN            4
 #define M3_LIMIT_PORT               GPIOD
-#define M3_LIMIT_PIN                13      // A-MAX  (StrongHold: Y2 sensor)
+#define M3_LIMIT_PIN                13      // A-MAX, Y2 sensor
 #define M3_ENABLE_PORT              GPIOE
 #define M3_ENABLE_PIN               1       // A-OUT EN
 #endif
@@ -162,7 +154,7 @@
 #define COPROC_BOOT0_PIN            AUXOUTPUT8_PIN
 #endif
 
-#define AUXINPUT0_PORT              GPIOD   // Safety door - A-MIN (StrongHold)
+#define AUXINPUT0_PORT              GPIOD   // Safety door - A-MIN
 #define AUXINPUT0_PIN               15
 #define AUXINPUT1_PORT              GPIOE   // Probe - Probe
 #define AUXINPUT1_PIN               15
@@ -170,9 +162,9 @@
 #define AUXINPUT2_PIN               7
 #define AUXINPUT3_PORT              GPIOC   // Reset - X-MAX
 #define AUXINPUT3_PIN               6
-#define AUXINPUT4_PORT              GPIOA   // Feed hold - Y-MIN (StrongHold)
+#define AUXINPUT4_PORT              GPIOA   // Feed hold - Y-MIN
 #define AUXINPUT4_PIN               8
-#define AUXINPUT5_PORT              GPIOC   // Cycle start - Z-MIN (StrongHold)
+#define AUXINPUT5_PORT              GPIOC   // Cycle start - Z-MIN
 #define AUXINPUT5_PIN               7
 #define AUXINPUT6_PORT              GPIOB   // IO-IN
 #define AUXINPUT6_PIN               7

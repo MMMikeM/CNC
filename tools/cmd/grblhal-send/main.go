@@ -1,14 +1,9 @@
-// grblhal-send streams $-settings or a G-code file to grblHAL over USB serial and
-// checks every reply.
+// grblhal-send streams lines to grblHAL over USB serial, waiting for ok/error after each.
+// ';' comments and blank lines are stripped. Exit status is the number of failed lines.
 //
 //	go run ./cmd/grblhal-send ../grblhal/settings.txt
 //	go run ./cmd/grblhal-send -cmd '$I' -cmd '$pins'
-//	go run ./cmd/grblhal-send -cmd '$$'
 //	go run ./cmd/grblhal-send -port /dev/cu.usbmodem101 ../grblhal/macros/warmup.nc
-//
-// Lines are sent one at a time; the tool waits for "ok" or "error:" before the next.
-// ';' comments and blank lines are stripped first. Reply lines other than "ok" are
-// printed. The exit status is the number of failed lines (errors or timeouts).
 package main
 
 import (
@@ -135,13 +130,13 @@ func findPort() (string, error) {
 	}
 }
 
-// session reads complete lines from the port; a read that times out yields ok=false.
 type session struct {
 	port serial.Port
 	acc  []byte
 	buf  [512]byte
 }
 
+// line returns the next complete line; ok is false when the read timed out.
 func (s *session) line() (string, bool) {
 	for {
 		if i := bytes.IndexByte(s.acc, '\n'); i >= 0 {

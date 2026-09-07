@@ -1,15 +1,11 @@
-// fetch-upstream unpacks the pinned grblHAL STM32H7xx source tree without git.
+// fetch-upstream unpacks a GitHub repository and its submodules, pinned by commit in
+// upstream.lock, into build/src using archive tarballs (no git).
 //
-// It reads upstream.lock (JSON) and downloads GitHub archive tarballs for the root
-// repository and every submodule at the recorded commits, extracting them into
-// build/src/ at their submodule paths. Tarballs are cached in build/cache/.
-//
-//	go run ./cmd/fetch-upstream -dir ../grblhal/firmware
-//	go run ./cmd/fetch-upstream -dir ../grblhal/firmware -clean
+//	go run ./cmd/fetch-upstream -dir ../grblhal/firmware [-clean]
 //	go run ./cmd/fetch-upstream -dir ../grblhal/firmware -resolve dresco/STM32H7xx@<sha>
 //
-// -resolve rewrites upstream.lock by walking .gitmodules recursively through the
-// GitHub API (set GITHUB_TOKEN if the unauthenticated rate limit bites).
+// -resolve rewrites upstream.lock by walking .gitmodules through the GitHub API
+// (GITHUB_TOKEN raises the rate limit).
 package main
 
 import (
@@ -112,8 +108,6 @@ func fail(msg string) {
 	os.Exit(1)
 }
 
-// --- GitHub API (resolve mode) ---
-
 func apiGet(url string, v any) error {
 	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -135,8 +129,6 @@ func apiGet(url string, v any) error {
 	return json.NewDecoder(resp.Body).Decode(v)
 }
 
-// walkSubmodules returns every submodule of repo@sha, recursively, with paths
-// relative to the root checkout.
 func walkSubmodules(repo, sha, prefix string) ([]submodule, error) {
 	var gm struct {
 		Content string `json:"content"`
@@ -212,8 +204,6 @@ func parseGitmodules(text string) []gitmodule {
 	return out
 }
 
-// --- tarballs ---
-
 func fetchTarball(cache, repo, sha string) (string, error) {
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return "", err
@@ -244,8 +234,7 @@ func fetchTarball(cache, repo, sha string) (string, error) {
 	return name, os.Rename(name+".part", name)
 }
 
-// unpack downloads repo@sha and extracts it into dest, stripping the archive's
-// single top-level directory.
+// unpack extracts repo@sha into dest, dropping the archive's top-level directory.
 func unpack(cache, repo, sha, dest string) error {
 	tarPath, err := fetchTarball(cache, repo, sha)
 	if err != nil {
