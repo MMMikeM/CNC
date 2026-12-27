@@ -55,16 +55,20 @@ VFD layer itself re-reads the VFD at most every 150 ms over RS485).
 
 - **Stall**: once the VFD has reached 90 % of the programmed RPM, a drop below `$453` %
   prints a message and asserts the safety-door realtime command (feed hold, spindle
-  off, Z park per `$41`-`$59`; cycle start resumes with the `$392` spin-up delay).
-- **Idle baseline**: every time `M3` reaches speed the axes are still (spindle changes
-  are synchronised with motion), so the plugin takes the VFD's current reading then,
-  and up to four more while the machine stays idle, as the idle load for that rpm. It
-  reports `[MSG:Info: Spindle idle load 43.5% at 12000 RPM]`.
+  off, Z park per `$41`-`$59`; cycle start resumes with the `$392` spin-up delay). A
+  stall during a feed hold prints the message, and cycle start then goes to the same
+  safety-door pause unless the spindle has recovered.
+- **Idle baseline**: `M3` counts as at speed from 90 %, while the VFD is still
+  accelerating and drawing extra current. The plugin holds the program there until the
+  speed is steady, averages five readings as the idle load for that rpm, then lets
+  motion start. That adds one to three seconds to each `M3`; after five it gives up,
+  warns and keeps the previous value. It reports
+  `[MSG:Info: Spindle idle load 43.5% at 12000 RPM]`.
 - **Cutting load**: total and idle current add in quadrature in an induction motor, so
   the torque-producing part is `sqrt(load² − idle²)`, in percent of the rated current
   (VFD PD142) like `|Sl:`. `$450` (warning, latched, after `$452` polls) and `$451`
-  (pause, 0 = off) act on that value. With no baseline yet the total is used, which
-  errs on the high side.
+  (pause, 0 = off) act on that value, except while the spindle is spinning up. With no
+  baseline yet the total is used, which errs on the high side.
 - **Report**: `|SM:<idle>,<cut>` is appended to status reports whenever either changes
   (or on a full report, realtime `0x87`), alongside the core's `|FS:feed,rpm,actual`
   and the VFD layer's `|Sl:total`. That is the feed for a sender-side dashboard:

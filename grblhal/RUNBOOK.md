@@ -109,9 +109,9 @@ VFD powered, RS485 connected, spindle mounted with nothing in the collet.
 1. `make modbus` after a `make info`: TX count rising, zero CRC errors, zero timeouts.
    Timeouts with no CRC errors: wrong PD163/PD164/PD165 or A/B swapped.
 2. `make cmd CMD='M3 S12000'`. The command returns `ok` only when the VFD reports the
-   speed within `$340` %, or alarm 14 after `$394` seconds, and the monitor prints
-   `[MSG:Info: Spindle idle load nn.n% at 12000 RPM]` a second later. Note that
-   number: it is the magnetising current with no cut, and `$450`/`$451` are measured
+   speed within `$340` % and the monitor has measured the idle load (one to three
+   seconds more), or alarm 14 after `$394` seconds. The monitor prints
+   `[MSG:Info: Spindle idle load nn.n% at 12000 RPM]`. Note that number: it is the magnetising current with no cut, and `$450`/`$451` are measured
    above it. `make cmd CMD='?'` shows `|Sl:` (total load, % of PD142) and
    `|SM:idle,cut`. `make cmd CMD='M5'`.
 3. `make cmd CMD='M3 S8000'` then `M3 S20000`: speed follows without stopping.

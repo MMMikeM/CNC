@@ -2,8 +2,8 @@
   my_plugin.c - StrongHold spindle monitor (grblHAL plugin)
 
   Stall: once the VFD has reached speed, output below $453 % of the programmed RPM
-  asserts the safety door (hold, spindle off, park). Load: idle current is sampled
-  when M3 reaches speed; cutting load = sqrt(load^2 - idle^2), percent of the VFD's
+  asserts the safety door (hold, spindle off, park). Load: M3 waits for the speed to
+  settle and samples the idle current before motion starts; cutting load = sqrt(load^2 - idle^2), percent of the VFD's
   rated current; $450 warns and $451 pauses after $452 polls. Status reports gain
   |SM:idle,cut. RS485 loss is the VFD layer's job (alarm 19).
   Details: grblhal/firmware/README.md
@@ -22,13 +22,16 @@
 #include "grbl/report.h"
 #include "grbl/protocol.h"
 #include "grbl/state_machine.h"
+#include "grbl/nuts_bolts.h"
 #include "grbl/nvs_buffer.h"
 #include "spindle/vfd/spindle.h"
 
-#define MONITOR_VERSION     "0.2"
+#define MONITOR_VERSION     "0.3"
 #define MONITOR_POLL_MS     200     // VFD layer caches VFD reads for 150 ms
 #define AT_SPEED_FRACTION   0.9f    // stall detection arms once output reaches this
 #define BASELINE_SAMPLES    5
+#define BASELINE_TIMEOUT_MS 5000
+#define STEADY_FRACTION     0.005f  // max speed change between polls while sampling
 
 typedef struct {
     float load_warn_pct;    // $450
@@ -46,7 +49,7 @@ static on_realtime_report_ptr on_realtime_report;
 static struct {
     float programmed;
     bool armed;
-    bool stalled;           // latched until spindle off
+    bool stalled;           // reported; cleared when back at speed or spindle off
     bool overload;          // latched until load drops
     uint8_t warn_polls;
     uint8_t pause_polls;
@@ -57,6 +60,8 @@ static struct {
     float idle_rpm;
     float cut;
     bool collecting;
+    float last_rpm;
+    uint8_t steady_polls;
     uint8_t samples;
     float sum;
     bool changed;           // |SM: pending
@@ -67,10 +72,8 @@ static void reset_state (void)
     memset(&st, 0, sizeof(st));
 }
 
-static void pause_job (const char *msg)
+static void pause_job (void)
 {
-    report_message(msg, Message_Warning);
-
     switch(state_get()) {
 
         case STATE_ALARM:
@@ -115,7 +118,8 @@ static void baseline_done (void)
     }
 }
 
-// Spindle changes are synchronised with motion, so the axes are still here.
+// Core calls this before motion continues, so waiting here keeps the cutter out of the
+// work until monitor_poll (run by delay_sec) has the idle samples.
 static void onSpindleAtSpeed (spindle_ptrs_t *spindle, spindle_state_t state)
 {
     if(on_spindle_at_speed)
@@ -124,16 +128,26 @@ static void onSpindleAtSpeed (spindle_ptrs_t *spindle, spindle_state_t state)
     if(state.on && spindle->type == SpindleType_VFD) {
 
         const vfd_ptrs_t *vfd = vfd_get_active();
-        float load = vfd && vfd->get_load ? vfd->get_load() : 0.0f;
 
-        bl.collecting = true;
-        bl.samples = 0;
+        if(vfd == NULL || vfd->get_load == NULL || spindle->get_data == NULL)
+            return;
+
+        bool ok = true;
+        uint_fast8_t polls = BASELINE_TIMEOUT_MS / MONITOR_POLL_MS;
+
+        bl.last_rpm = 0.0f;
+        bl.steady_polls = bl.samples = 0;
         bl.sum = 0.0f;
-        bl.idle_rpm = spindle->get_data ? spindle->get_data(SpindleData_RPM)->rpm_programmed : 0.0f;
+        bl.idle_rpm = spindle->get_data(SpindleData_RPM)->rpm_programmed;
+        bl.collecting = true;
 
-        if(load > 0.0f) {
-            bl.sum = load;
-            bl.samples = 1;
+        while(bl.collecting && polls-- && ok)
+            ok = delay_sec(MONITOR_POLL_MS / 1000.0f, sys.suspend ? DelayMode_SysSuspend : DelayMode_Dwell);
+
+        if(bl.collecting) {
+            bl.collecting = false;
+            if(ok) // not aborted
+                report_message("Spindle idle load not measured, speed did not settle", Message_Warning);
         }
     }
 }
@@ -167,13 +181,17 @@ static void monitor_poll (void *data)
 
     if(!st.armed)
         st.armed = sd->rpm >= st.programmed * AT_SPEED_FRACTION;
-    else if(!st.stalled && sd->rpm < st.programmed * monitor.stall_pct / 100.0f) {
-        char msg[100];
-        st.stalled = true;
-        snprintf(msg, sizeof(msg), "SPINDLE FAULT: commanded %lu RPM, VFD output %lu RPM - check VFD display for fault code",
-                  (unsigned long)st.programmed, (unsigned long)sd->rpm);
-        pause_job(msg);
-    }
+    else if(sd->rpm < st.programmed * monitor.stall_pct / 100.0f) {
+        if(!st.stalled) {
+            char msg[100];
+            st.stalled = true;
+            snprintf(msg, sizeof(msg), "SPINDLE FAULT: commanded %lu RPM, VFD output %lu RPM - check VFD display for fault code",
+                      (unsigned long)st.programmed, (unsigned long)sd->rpm);
+            report_message(msg, Message_Warning);
+        }
+        pause_job(); // on every poll: after a feed hold, cycle start would feed with the spindle stopped
+    } else if(sd->rpm >= st.programmed * AT_SPEED_FRACTION)
+        st.stalled = false;
 
     const vfd_ptrs_t *vfd = vfd_get_active();
 
@@ -183,19 +201,29 @@ static void monitor_poll (void *data)
     float load = vfd->get_load();   // 0 until PD142 has been read
 
     if(bl.collecting) {
-        if(state_get() != STATE_IDLE)
-            baseline_done();
-        else if(load > 0.0f) {
-            bl.sum += load;
-            if(++bl.samples >= BASELINE_SAMPLES)
+        if(st.armed && fabsf(sd->rpm - bl.last_rpm) <= st.programmed * STEADY_FRACTION) {
+            if(load > 0.0f) {
+                bl.sum += load;
+                bl.samples++;
+            }
+            if(++bl.steady_polls >= BASELINE_SAMPLES)
                 baseline_done();
+        } else {
+            bl.steady_polls = bl.samples = 0;
+            bl.sum = 0.0f;
         }
+        bl.last_rpm = sd->rpm;
     }
 
     float cut = cutting_load(load);
     uint8_t hold = monitor.hold_polls ? monitor.hold_polls : 1;
 
     set_cut(cut);
+
+    if(!st.armed || st.stalled || bl.collecting) { // accelerating draws extra current
+        st.warn_polls = st.pause_polls = 0;
+        return;
+    }
 
     if(monitor.load_warn_pct > 0.0f) {
 
@@ -233,7 +261,8 @@ static void monitor_poll (void *data)
             char msg[64];
             st.pause_polls = 0;
             snprintf(msg, sizeof(msg), "SPINDLE OVERLOAD: %lu%% above idle - pausing job", (unsigned long)cut);
-            pause_job(msg);
+            report_message(msg, Message_Warning);
+            pause_job();
         }
     }
 }
