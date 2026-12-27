@@ -20,7 +20,10 @@ fi
 
 cp "$HERE/my_machine_map.h" "$SRC/boards/my_machine_map.h"
 cp "$HERE/my_plugin.c"      "$SRC/Src/my_plugin.c"
-grep -qF "[env:$ENV]" "$SRC/platformio.ini" || cat "$HERE/stronghold.ini" >> "$SRC/platformio.ini"
+# Rebuilt every time so edits to stronghold.ini take effect; sed cleans a tree an older build.sh appended to.
+[ -f "$SRC/platformio.ini.upstream" ] ||
+    sed '/^# StrongHold:/,$d' "$SRC/platformio.ini" > "$SRC/platformio.ini.upstream"
+cat "$SRC/platformio.ini.upstream" "$HERE/stronghold.ini" > "$SRC/platformio.ini"
 
 "$PIO" run -d "$SRC" -e "$ENV"
 

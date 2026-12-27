@@ -12,7 +12,7 @@ ours are laid over it:
 
 | File               | Role                                                                               |
 |--------------------|------------------------------------------------------------------------------------|
-| `stronghold.ini`   | PlatformIO environment `stronghold_bl128`, appended to upstream's `platformio.ini` |
+| `stronghold.ini`   | PlatformIO environment `stronghold_bl128`, added to upstream's `platformio.ini`    |
 | `my_machine_map.h` | upstream `boards/btt_scylla_map.h` with this machine's endstop connectors          |
 | `my_plugin.c`      | StrongHold spindle monitor plugin                                                  |
 
@@ -98,9 +98,9 @@ make clean               # delete build/, out/ (tarball cache included)
 ```
 
 `build.sh` unpacks the pinned tarballs into `build/src/` (cached in `build/cache/`),
-copies the map into `build/src/boards/` and the plugin into `build/src/Src/`, appends
-`stronghold.ini` to `build/src/platformio.ini` once, runs `pio run -e stronghold_bl128`,
-and copies the result to `out/`:
+copies the map into `build/src/boards/` and the plugin into `build/src/Src/`, writes
+`build/src/platformio.ini` as upstream's file (kept as `platformio.ini.upstream`) plus
+`stronghold.ini`, runs `pio run -e stronghold_bl128`, and copies the result to `out/`:
 
 - `out/firmware.bin` - what goes on the card
 - `out/firmware.elf` - for `arm-none-eabi-nm`/`readelf` when debugging
