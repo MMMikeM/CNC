@@ -32,7 +32,7 @@ Hardware facts and the physics behind the numbers are in `../MACHINE.md`.
 | PD001 | 2              | run/stop from RS485                                                                       |
 | PD002 | 2              | frequency from RS485                                                                      |
 | PD005 | 400            | max Hz; the plugin reads it and caps `$30`                                                |
-| PD011 | as required    | min Hz; read for `$31`. About 133 Hz (8000 rpm) is the practical floor for a V/f Huanyang |
+| PD011 | 100            | min Hz (6000 rpm, the warm-up speed); the plugin raises any lower speed to this           |
 | PD014 | under 15       | accel seconds; must finish inside `$394`                                                  |
 | PD142 | nameplate amps | rated motor current; the load figure is relative to it                                    |
 | PD144 | 3000           | rpm at 50 Hz for a 2-pole spindle; every rpm sent or read scales from it                  |
@@ -100,7 +100,8 @@ from RRF as guesses and are marked VERIFY in `settings.txt`.
    `$130`-`$132` envelope.
 
 Alarms you may meet: 1 hard limit hit, 2 soft limit, 15 second Y motor did not find
-its sensor within `$347`-`$349`, 18 homing failed (sensor never seen or never cleared).
+its sensor within `$347`-`$349`, 9 sensor never seen while homing, 8 sensor never cleared
+on the back-off.
 
 ## 4. Spindle
 

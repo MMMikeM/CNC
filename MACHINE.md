@@ -123,8 +123,9 @@ At 8mm lead: 2000 mm/min = 250 rpm, 3000 mm/min = 375 rpm.
 n_crit [rpm] = 1.2e8 x k x d_root / L^2
 ```
 
-`d_root` ~ 6.2mm for TR8, `L` = unsupported screw length in mm, `k` = 1.0 for
-fixed-simple mounting. Derate to 80% for a working limit.
+`d_root` ~ 6.2mm for TR8, `L` = unsupported screw length in mm, `k` = 1.0 for a screw
+simply supported at both ends. Derate to 80% for a working limit. The table uses
+`k` = 1.0, the cautious case, because the mounting is not recorded (section 6).
 
 | Axis | L      | n_crit        | Derated | Feed limit at 8mm lead |
 |------|--------|---------------|---------|------------------------|
@@ -137,9 +138,13 @@ despite using identical screws. **Y is the binding axis.** X should tolerate rou
 double the feed rate of Y; if it does not, the limit is electrical rather than
 mechanical.
 
-Mounting method matters considerably: fixed-fixed with angular contact bearings at
-both ends and the screw under tension gives k ~ 2.2, more than doubling these figures.
-Simple-simple gives k ~ 0.7.
+Mounting method matters considerably: one end fixed gives k ~ 1.5, and fixed-fixed with
+angular contact bearings at both ends and the screw under tension gives k ~ 2.2, more
+than doubling these figures.
+
+Whip has been seen on this machine at about 3000 mm/min (axis not noted). On Y that
+falls between the simply supported prediction (2455 mm/min) and one end fixed
+(3680 mm/min). 3000 is where it whips, not a working limit; 80% of it is 2400.
 
 ---
 
