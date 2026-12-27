@@ -233,101 +233,52 @@ deceleration. The datasheet's bulk-capacitance and layout requirements are in
 PSU runs). **For this machine: four motors at 3A implies 1200µF minimum**, rated above
 the supply voltage.
 
-### Supply voltage: what higher voltage would buy
+### Motor torque against speed
 
-Stepper torque falls off with speed because back-EMF subtracts from the supply
-voltage. The corner frequency where this begins is approximately:
-
-```
-f_corner ~ V / (2 x pi x L x I)
-```
-
-With typical NEMA23 values (L ~ 3mH, I ~ 3A):
-
-| Supply | f_corner | Corner rpm | Feed at 8mm lead |
-|--------|----------|------------|------------------|
-| 24V    | ~425 Hz  | ~127 rpm   | ~1020 mm/min     |
-| 36V    | ~640 Hz  | ~191 rpm   | ~1530 mm/min     |
-| 48V    | ~850 Hz  | ~255 rpm   | ~2040 mm/min     |
-
-Corner frequency scales linearly with supply voltage. Above the corner, torque falls
-progressively; a motor at twice its corner speed retains roughly half its low-speed
-torque.
-
-**How this interacts with the whip limits in section 3:**
-
-- At 24V, both long axes are torque-limited well below their mechanical whip ceilings.
-  Voltage is the binding constraint on both.
-- Around 48V, the Y torque limit (~2040 mm/min) converges with the Y whip limit
-  (~1960 mm/min). Beyond that point, further voltage buys nothing on Y — the screw
-  becomes the constraint.
-- X has roughly twice Y's whip headroom (~4260 mm/min), so X continues to benefit from
-  higher voltage after Y has stopped benefiting.
-
-The practical consequence is that voltage and screw upgrades are complementary rather
-than alternatives, and their order matters: raising voltage first reveals whether whip
-is genuinely the limit, and costs a fraction of a screw swap.
-
-These figures assume typical motor parameters. Actual inductance and rated current for
-the fitted motors are unknown (section 6) and would shift the table.
-
-### Current setting: why it matters less than it appears
-
-Corner frequency is *inversely* proportional to the current setting, so halving the
-current doubles it. At 24V with L ~ 3mH:
-
-| Current setting | f_corner | Corner rpm | Feed at 8mm lead |
-|-----------------|----------|------------|------------------|
-| 3.0A            | ~425 Hz  | ~127 rpm   | ~1020 mm/min     |
-| 1.5A            | ~850 Hz  | ~255 rpm   | ~2040 mm/min     |
-
-Read alone, that suggests lower current is better. It is not — halving the current also
-halves the torque the curve starts from. The result is a flatter curve at half the
-height.
-
-The consequence falls out of the algebra. Above the corner, achievable coil current
-falls roughly as `f_corner / f`, so:
+A stepper gives full torque up to its corner speed. Above it, the supply can no longer
+push the set current through the windings, because inductance and back-EMF both rise with
+speed, and torque falls. The corner is where:
 
 ```
-T(f) = k x I_rated x f_corner / f
-     = k x I_rated x V / (2 x pi x L x I_rated x f)
-     = k x V / (2 x pi x L x f)
+V^2 = (R x I + K x w)^2 + (50 x w x L x I)^2
 ```
 
-**`I_rated` cancels.** Above the corner frequency, torque is a function of supply
-voltage, inductance and speed only. The current setting drops out entirely.
+`w` = screw speed in rad/s, `K` = back-EMF constant, 50 = electrical cycles per turn of a
+1.8° motor, `I` = peak current. `$140`-`$142` are RMS, so `I` is 1.41 times the setting.
 
-Normalised torque against speed at 24V (1.0 = holding torque at 3A):
+This applies to each screw separately: on a diagonal each axis runs slower than the
+combined feed.
 
-| Motor rpm | 3.0A setting | 1.5A setting |
-|-----------|--------------|--------------|
-| 100       | 1.00         | 0.50         |
-| 127       | 1.00         | 0.50         |
-| 200       | 0.64         | 0.50         |
-| 255       | 0.50         | 0.50         |
-| 400       | 0.32         | 0.32         |
-| 600       | 0.21         | 0.21         |
+The fitted motors are unknown (section 6). For a typical NEMA23 (1.9 Nm at 3A RMS, 3mH,
+1.3Ω, so K ~ 0.45), at 8mm lead:
 
-The curves converge at the corner frequency of the *lower* setting and are identical
-above it.
+| Supply | Corner at 1.5A (as set) | Corner at 3A |
+|--------|-------------------------|--------------|
+| 24V    | ~3000 mm/min            | ~2000 mm/min |
+| 36V    | ~4700 mm/min            | ~3200 mm/min |
+| 48V    | ~6400 mm/min            | ~4400 mm/min |
 
-**Practical consequences:**
+Other plausible NEMA23s put the 24V, 1.5A corner anywhere from 1700 to 4200 mm/min.
 
-- Raising the current setting buys nothing above the crossover speed — at 24V that is
-  ~2040 mm/min on an 8mm lead, close to this machine's working feed.
-- It buys real torque *below* the crossover: during acceleration, plunges, Z moves,
-  and slow finishing passes. Since curve-heavy toolpaths spend much of their time
-  accelerating, this is not negligible.
-- The cost is quadratic in heat. `P = I^2 R x 2 phases` means 3A dissipates four times
-  what 1.5A does — roughly 23W per motor against 6W, or 92W versus 23W across four
-  motors, all of it going into the frame.
+Torque for the same motor (1.0 = holding torque at 3A):
 
-This is the strongest argument for voltage over current: raising the supply voltage
-moves the corner *without* lowering the curve, gaining torque at speed while preserving
-low-speed torque, at no thermal cost.
+| Feed        | 24V 1.5A | 24V 3A | 48V 1.5A | 48V 3A |
+|-------------|----------|--------|----------|--------|
+| 1800 mm/min | 0.50     | 1.00   | 0.50     | 1.00   |
+| 3000 mm/min | 0.50     | 0.79   | 0.50     | 1.00   |
+| 4800 mm/min | 0.37     | 0.49   | 0.50     | 0.98   |
 
-The broken-line model above is a simplification; real torque curves round through the
-knee rather than turning sharply. Directionally it holds.
+**What this means here:**
+
+- **Y** (`$111=1800`) is limited by whip (section 3), not by the motors. Higher voltage
+  would not make it faster.
+- **X** (`$110=3000`) runs at about the corner. Higher voltage is only worth it for X
+  above 3000 mm/min, or at 3000 with the current raised.
+- **Current comes first** if an axis lacks torque: below the corner, torque follows the
+  current setting and voltage adds nothing. Find the motors' rated current before
+  raising it.
+- The cost is heat, which goes with current squared (`P = I^2 R x 2 phases`): roughly 23W
+  per motor at 3A against 6W at 1.5A, all of it going into the frame.
 
 ### Firmware pin map
 
