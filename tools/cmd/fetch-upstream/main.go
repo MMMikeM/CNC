@@ -2,10 +2,10 @@
 // upstream.lock, into build/src using archive tarballs (no git).
 //
 //	go run ./cmd/fetch-upstream -dir ../grblhal/firmware [-clean]
-//	go run ./cmd/fetch-upstream -dir ../grblhal/firmware -resolve dresco/STM32H7xx@<sha>
+//	go run ./cmd/fetch-upstream -dir ../grblhal/firmware -resolve dresco/STM32H7xx@<commit>
 //
 // -resolve rewrites upstream.lock by walking .gitmodules through the GitHub API
-// (GITHUB_TOKEN raises the rate limit).
+// (GITHUB_TOKEN raises the rate limit). A short SHA, branch or tag is pinned as its full SHA.
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -43,7 +44,7 @@ var repoURL = regexp.MustCompile(`^https?://github\.com/([^/]+/[^/]+?)(?:\.git)?
 func main() {
 	dir := flag.String("dir", ".", "directory holding upstream.lock and build/")
 	clean := flag.Bool("clean", false, "delete build/src before unpacking")
-	resolve := flag.String("resolve", "", "OWNER/REPO@SHA: rewrite upstream.lock from GitHub and exit")
+	resolve := flag.String("resolve", "", "OWNER/REPO@COMMIT: rewrite upstream.lock from GitHub and exit")
 	flag.Parse()
 
 	lockPath := filepath.Join(*dir, "upstream.lock")
@@ -52,9 +53,13 @@ func main() {
 	stamp := filepath.Join(src, ".stronghold-fetched")
 
 	if *resolve != "" {
-		repo, sha, ok := strings.Cut(*resolve, "@")
+		repo, ref, ok := strings.Cut(*resolve, "@")
 		if !ok {
-			fail("-resolve wants OWNER/REPO@SHA")
+			fail("-resolve wants OWNER/REPO@COMMIT")
+		}
+		sha, err := resolveCommit(repo, ref)
+		if err != nil {
+			fail(err.Error())
 		}
 		fmt.Printf("resolving submodules of %s@%s\n", repo, sha)
 		subs, err := walkSubmodules(repo, sha, "")
@@ -127,6 +132,18 @@ func apiGet(url string, v any) error {
 		return fmt.Errorf("%s: HTTP %s", url, resp.Status)
 	}
 	return json.NewDecoder(resp.Body).Decode(v)
+}
+
+// resolveCommit returns the full SHA of a commit, branch or tag. walkSubmodules cannot tell
+// an unknown commit from a repository without submodules, so check here first.
+func resolveCommit(repo, ref string) (string, error) {
+	var commit struct {
+		SHA string `json:"sha"`
+	}
+	if err := apiGet(fmt.Sprintf("https://api.github.com/repos/%s/commits/%s", repo, url.PathEscape(ref)), &commit); err != nil {
+		return "", fmt.Errorf("cannot find commit %q in %s: %w", ref, repo, err)
+	}
+	return commit.SHA, nil
 }
 
 func walkSubmodules(repo, sha, prefix string) ([]submodule, error) {

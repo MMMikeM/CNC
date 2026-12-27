@@ -132,7 +132,8 @@ With the board: `make info` after flashing; see the runbook for the expected out
   upload to the card over serial; `CONTROL_ENABLE` back to default once buttons are
   wired to the freed inputs.
 - **Newer upstream**: `make upstream SHA=<commit>` rewrites `upstream.lock` through the
-  GitHub API (set `GITHUB_TOKEN` if rate-limited). Then diff
+  GitHub API (set `GITHUB_TOKEN` if rate-limited). A short SHA, branch or tag is saved as
+  the full commit; an unknown one fails and leaves the lock alone. Then diff
   `build/src/boards/btt_scylla_map.h` against `my_machine_map.h` (only the rows in the
   table above should differ), check the grblHAL changelog for settings changes,
   rebuild, reflash, and repeat the runbook's first-boot checks. Settings live in the
